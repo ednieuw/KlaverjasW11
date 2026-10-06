@@ -45,10 +45,26 @@ public sealed class SpelView
     public List<SlagView> VorigeSlag = new();
 
     public int Troef = 999;
+
+    /// <summary>0 = nog onbekend, 1 = Zuid, 2 = Noord. Alleen nodig voor de
+    /// STAND naar een gast, zie BLUETOOTH-VOOR-WINDOWS2.1.0.md.</summary>
+    public int Troefmaker;
     public int SlagNr;
     public int AanZet;              // 1..4, wie moet er spelen
     public bool WachtOpSpeler;      // true = de mens is aan zet
     public bool TroefVraag;         // true = de mens moet troef kiezen
+
+    /// <summary>
+    /// true = déze <c>KiesKaart</c>/<c>KiesTroef</c>-vraag is niet voor de
+    /// mens achter Zuid, maar voor Noord als gast (zie
+    /// <c>KjState.NoordIsGast</c>). Bewust apart van <see cref="WachtOpSpeler"/>/
+    /// <see cref="TroefVraag"/>: die twee blijven zo puur "is Zuid aan de
+    /// beurt" betekenen, precies zoals vóór het gastheerschap bestond, zodat
+    /// er niets aan de bestaande tekencode (<c>SpelForm.Teken</c>,
+    /// <c>magHand</c>/<c>magTafel</c>) hoeft te veranderen.
+    /// </summary>
+    public bool KaartVoorGast;
+    public bool TroefVoorGast;
 
     public int PuntenZuid, PuntenNoord;
     public int RoemZuid, RoemNoord;

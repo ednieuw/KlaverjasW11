@@ -14,10 +14,12 @@
   <ItemGroup>
     <!-- De engine wordt rechtstreeks meegecompileerd; die hangt nergens van WinForms af. -->
     <Compile Include="..\KlaverjasWin\Engine\*.cs" />
-    <!-- Idem voor de Ble-laag, op GastRadio.cs na: dat gebruikt
-         Windows.Devices.Bluetooth (WinRT) en heeft dus een Windows-TFM nodig,
-         die dit platformonafhankelijke testproject bewust niet heeft. -->
-    <Compile Include="..\KlaverjasWin\Ble\*.cs" Exclude="..\KlaverjasWin\Ble\GastRadio.cs" />
+    <!-- Idem voor de Ble-laag, op GastRadio.cs/GastheerRadio.cs na: die
+         gebruiken Windows.Devices.Bluetooth (WinRT) en hebben dus een
+         Windows-TFM nodig, die dit platformonafhankelijke testproject
+         bewust niet heeft. -->
+    <Compile Include="..\KlaverjasWin\Ble\*.cs"
+             Exclude="..\KlaverjasWin\Ble\GastRadio.cs;..\KlaverjasWin\Ble\GastheerRadio.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="BleTest.cs" />
   </ItemGroup>

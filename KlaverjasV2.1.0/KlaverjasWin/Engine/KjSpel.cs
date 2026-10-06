@@ -71,9 +71,22 @@ public sealed class KjSpel
 
         S.SlagNr = 0;
 
-        if (S.Comp || S.StartVrager == 2)
+        if (S.Comp || (S.StartVrager == 2 && !S.NoordIsGast))
         {
             E.TroefBepalen();
+        }
+        else if (S.StartVrager == 2)
+        {
+            // Noord is een gast (zie KjState.NoordIsGast): die mag zelf troef
+            // kiezen in plaats van TroefBepalen(). v.TroefVraag blijft nodig
+            // voor de STAND naar de gast, maar v.Status is een Zuid-tekst
+            // ("Kies troef") die hier niet hoort — TroefVoorGast in plaats
+            // daarvan, zie de aantekening bij SpelView.
+            var v = Snapshot();
+            v.TroefVraag = true;
+            v.TroefVoorGast = true;
+            S.Troef = _ui.KiesTroef(v);
+            E.ZetActWaarden();
         }
         else
         {
@@ -83,6 +96,11 @@ public sealed class KjSpel
             S.Troef = _ui.KiesTroef(v);
             E.ZetActWaarden();
         }
+
+        // Wie troef koos, voor de STAND naar een eventuele gast (1 = Zuid,
+        // 2 = Noord) — vast voor de rest van deze deal, in tegenstelling tot
+        // S.StartVrager, die na elke slag verandert.
+        S.Troefmaker = (S.StartVrager == 1 || S.StartVrager == 3) ? 1 : 2;
 
         // Statistiek over de verdeling van deze deal.
         for (n = 0; n < 32; n++)
@@ -192,6 +210,11 @@ public sealed class KjSpel
             E.ZetMensKlaar();
             MensKiest();
         }
+        else if (E.WachtOpGast)
+        {
+            E.ZetGastKlaar();
+            GastKiest();
+        }
 
         if (!E.LegKaart(S.Lkaart, S.Lkleur, S.Vrager)) return false;
         if (E.CheckValid() != null) return false;
@@ -239,6 +262,56 @@ public sealed class KjSpel
             {
                 Pos.TafelZuid => Taal.KaartLigtOpTafel,
                 Pos.HandZuid => Taal.KaartZitInHand,
+                _ => Taal.KaartNietSpeelbaar
+            };
+        }
+    }
+
+    /// <summary>
+    /// Zoals <see cref="MensKiest"/>, maar dan voor Noord als gast (zie
+    /// <c>KjState.NoordIsGast</c>): dezelfde validatielus, gespiegeld naar
+    /// Noords stapels (2/4 in plaats van 1/3), en met
+    /// <see cref="SpelView.KaartVoorGast"/> in plaats van
+    /// <see cref="SpelView.WachtOpSpeler"/> zodat de bestaande Zuid-tekencode
+    /// (<c>SpelForm.Teken</c>) hier niets van hoeft te weten.
+    /// </summary>
+    private void GastKiest()
+    {
+        while (true)
+        {
+            var v = Snapshot();
+            v.KaartVoorGast = true;
+            v.Melding = _melding;
+
+            var (naam, kleur) = _ui.KiesKaart(v);
+            S.Lkaart = naam;
+            S.Lkleur = kleur;
+
+            bool found = false;
+            int i = 0;
+            for (int n = kleur * 8; n < kleur * 8 + 8; n++)
+            {
+                if (S.Kaart[n].Naam == S.Lkaart) i = S.Kaart[n].DichtIkHy;
+                if (S.SlagKrtNo == 0 && (S.Vrager == 2 || S.Vrager == 4))
+                {
+                    // Bij uitkomen mag de gast zelf kiezen: uit de hand of van tafel.
+                    if (i == Pos.HandNoord || i == Pos.TafelNoord) { found = true; S.Vrager = i; }
+                }
+                else if (S.Vrager == i) found = true;
+            }
+
+            if (found)
+            {
+                string fout = E.CheckValid();
+                if (fout == null) return;
+                _melding = fout;
+                continue;
+            }
+
+            _melding = i switch
+            {
+                Pos.TafelNoord => Taal.KaartLigtOpTafel,
+                Pos.HandNoord => Taal.KaartZitInHand,
                 _ => Taal.KaartNietSpeelbaar
             };
         }
@@ -297,6 +370,7 @@ public sealed class KjSpel
         var v = new SpelView
         {
             Troef = S.Troef,
+            Troefmaker = S.Troefmaker,
             SlagNr = S.SlagNr,
             AanZet = S.Vrager,
             PuntenZuid = S.PuntenSpel[0],

@@ -19,6 +19,24 @@ public partial class KjEngine
 
     public void ZetMensKlaar() => WachtOpMens = false;
 
+    /// <summary>
+    /// Zoals <see cref="WachtOpMens"/>, maar dan voor Noord als die een gast
+    /// is (<see cref="KjState.NoordIsGast"/>) in plaats van de mens achter
+    /// Zuid. Apart gehouden van <c>WachtOpMens</c>/<c>SpelView.WachtOpSpeler</c>
+    /// zodat het bestaande "is dit Zuids beurt"-scherm (<c>magHand</c>/
+    /// <c>magTafel</c> in <c>SpelForm.Teken</c>) niets van deze nieuwe kant
+    /// hoeft te weten: die blijft precies zo werken als vóór dit erbij kwam.
+    /// </summary>
+    public bool WachtOpGast { get; private set; }
+
+    private bool HumaanGast()
+    {
+        WachtOpGast = true;
+        return true;
+    }
+
+    public void ZetGastKlaar() => WachtOpGast = false;
+
     private ZoekAi _zoeker;
 
     /// <summary>De zoekende speler, pas aangemaakt als hij nodig is.</summary>
@@ -65,6 +83,7 @@ public partial class KjEngine
         // van op de inhoud; die test is altijd onwaar en is daarom weggelaten.
 
         if (!S.Comp && (S.Vrager == 1 || S.Vrager == 3)) { Humaan(); return; }
+        if (!S.Comp && S.NoordIsGast && (S.Vrager == 2 || S.Vrager == 4)) { HumaanGast(); return; }
         if (ZoekendeSpeler()) return;
 
         // Roem van tafel halen: gegarandeerde slag met de hoogste roemkans.
@@ -488,6 +507,7 @@ public partial class KjEngine
         string slagvolgorde = S.Slag(S.SlagNr, 0).Troef != 0 ? KjState.RangTroef : KjState.RangNorm;
 
         if (!S.Comp && S.Vrager == 3) { Humaan(); return; }
+        if (!S.Comp && S.NoordIsGast && S.Vrager == 4) { HumaanGast(); return; }
         if (ZoekendeSpeler()) return;
         if (skleur < 0 || skleur > 3) { BekijkBesteSlag(skleur); return; }
 
@@ -579,6 +599,7 @@ public partial class KjEngine
         string slagvolgorde = S.Slag(S.SlagNr, 0).Troef != 0 ? KjState.RangTroef : KjState.RangNorm;
 
         if (!S.Comp && S.Vrager == 1) { Humaan(); return; }
+        if (!S.Comp && S.NoordIsGast && S.Vrager == 2) { HumaanGast(); return; }
         if (ZoekendeSpeler()) return;
 
         if (ikarte == 1) { S.Lkaart = kname[0]; S.Tactiek = 38; return; }
@@ -687,6 +708,7 @@ public partial class KjEngine
         string slagvolgorde = S.Slag(S.SlagNr, 0).Troef != 0 ? KjState.RangTroef : KjState.RangNorm;
 
         if (!S.Comp && (S.Vrager == 1 || S.Vrager == 3)) { Humaan(); return; }
+        if (!S.Comp && S.NoordIsGast && (S.Vrager == 2 || S.Vrager == 4)) { HumaanGast(); return; }
         if (ZoekendeSpeler()) return;
 
         // Speler1 hield bewust een kaart achter om nu laag mee te komen.

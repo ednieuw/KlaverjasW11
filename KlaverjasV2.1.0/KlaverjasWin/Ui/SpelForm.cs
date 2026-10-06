@@ -12,7 +12,7 @@ namespace Klaverjas.Ui;
 /// </summary>
 public sealed class SpelForm : Form, IKjUi
 {
-    private enum Modus { Wachten, KiesKaart, KiesTroef, Verder }
+    private enum Modus { Wachten, KiesKaart, KiesTroef, Verder, WachtOpGast }
 
     private KjSpel _spel;
     private Thread _motor;
@@ -80,6 +80,29 @@ public sealed class SpelForm : Form, IKjUi
     private bool _gastModus;
     private ToolStripMenuItem _miSamenSpelen;
     private Statistiek _statistiekVoorGast;
+
+    // ------------------------------------------------------- openstellen
+    // Het spiegelbeeld van hierboven: de lokale motor blijft gewoon draaien
+    // (Zuid is en blijft de mens achter dit scherm), maar Noord wordt niet
+    // door de computer gespeeld: KjState.NoordIsGast laat de motor ook voor
+    // Noord op _ui.KiesKaart/KiesTroef wachten (zie KjSpel.GastKiest), en elke
+    // momentopname gaat als STAND naar de verbonden gast. Zie
+    // BLUETOOTH-VOOR-WINDOWS2.1.0.md, "Windows-als-gastheer".
+    private GastheerRadio _gastheerRadio;
+    private bool _gastheerModus;
+    private ToolStripMenuItem _miOpenstellen;
+
+    /// <summary>
+    /// De verbindingsstatus van het openstellen ("Bezig met openstellen...",
+    /// "Verbonden met X", een foutmelding). Bewust geen onderdeel van _balk:
+    /// de lokale motor blijft bij het openstellen gewoon doorlopen en zou een
+    /// _balk-tekst binnen een paar honderd milliseconden alweer overschrijven
+    /// met zijn eigen spelstatus (Ed, na een eerste test: "Openstellen host
+    /// start nog niks op, geen scherm bijv met wacht op tegenstander" — de
+    /// melding kwam wel, maar was al weer weg voordat hij hem zag). Dit veld
+    /// wordt in plaats daarvan apart getekend, zie TekenPaneel.
+    /// </summary>
+    private string _gastheerStatusTekst = "";
 
     public SpelForm()
     {
@@ -189,11 +212,14 @@ public sealed class SpelForm : Form, IKjUi
         _miStatistiek = new ToolStripMenuItem("", null, (_, _) => ToonStatistiek());
         _miSamenSpelen = new ToolStripMenuItem("", null,
             (_, _) => ZetGastModus(!_gastModus));
+        _miOpenstellen = new ToolStripMenuItem("", null,
+            (_, _) => ZetGastheerModus(!_gastheerModus));
         _miSpel.DropDownItems.Add(_miNieuw);
         _miSpel.DropDownItems.Add(_miDans);
         _miSpel.DropDownItems.Add(_miStatistiek);
         _miSpel.DropDownItems.Add(new ToolStripSeparator());
         _miSpel.DropDownItems.Add(_miSamenSpelen);
+        _miSpel.DropDownItems.Add(_miOpenstellen);
         _miSpel.DropDownItems.Add(new ToolStripSeparator());
         _miSpel.DropDownItems.Add(_miAfsluiten);
 
@@ -220,9 +246,10 @@ public sealed class SpelForm : Form, IKjUi
             _snel = _miSnel.Checked;
             if (_snel)
             {
-                // Sluit elkaar uit met samen spelen: allebei nemen ze het hele
-                // scherm en de klikafhandeling over.
+                // Sluit elkaar uit met samen spelen/openstellen: die nemen
+                // allebei ofwel het hele scherm ofwel Noords beurt over.
                 if (_gastModus) ZetGastModus(false);
+                if (_gastheerModus) ZetGastheerModus(false);
                 _miDemo.Checked = true;
                 if (_spel != null) _spel.E.S.Comp = true;
                 // Stond het spel op een kaart van de speler te wachten, dan
@@ -307,6 +334,8 @@ public sealed class SpelForm : Form, IKjUi
         _miStatistiek.Text = Taal.MenuStatistieken;
         _miSamenSpelen.Text = Taal.MenuSamenSpelen;
         _miSamenSpelen.Checked = _gastModus;
+        _miOpenstellen.Text = Taal.MenuOpenstellen;
+        _miOpenstellen.Checked = _gastheerModus;
         _miAfsluiten.Text = Taal.MenuAfsluiten;
         _miOpties.Text = Taal.MenuOpties;
         _miOrigineel.Text = Taal.MenuOrigineel;
@@ -448,6 +477,10 @@ public sealed class SpelForm : Form, IKjUi
         _spel.E.S.Zoekt[0] = _zoektOnthouden[0];
         _spel.E.S.Zoekt[1] = _zoektOnthouden[1];
         _spel.E.S.Dicht = !(_miOpen?.Checked ?? false);
+        // Nieuwe motor, dus ook opnieuw meegeven dat Noord (nog steeds) een
+        // gast is — anders verliest "Nieuw spel" tijdens het openstellen deze
+        // vlag, want StartMotor() maakt telkens een verse KjState.
+        _spel.E.S.NoordIsGast = _gastheerModus;
         _view = _spel.Snapshot();
 
         _motor = new Thread(() =>
@@ -501,6 +534,7 @@ public sealed class SpelForm : Form, IKjUi
     {
         BewaarAlsHetTijdIs(_view, meteen: true);
         _gastRadio?.Stop();
+        _gastheerRadio?.Stop();
         _stop.Cancel();
         Deblokkeer();
         base.OnFormClosing(e);
@@ -520,8 +554,10 @@ public sealed class SpelForm : Form, IKjUi
         if (aan)
         {
             // Snel spelen en samen spelen sluiten elkaar uit: allebei nemen ze
-            // het hele scherm en de klikafhandeling over.
+            // het hele scherm en de klikafhandeling over. Openstellen ook: dat
+            // heeft de lokale motor juist wél nodig (zie ZetGastheerModus).
             if (_snel) { _snel = false; _miSnel.Checked = false; }
+            if (_gastheerModus) ZetGastheerModus(false);
 
             _stop.Cancel();
             Deblokkeer();
@@ -557,6 +593,169 @@ public sealed class SpelForm : Form, IKjUi
         Invalidate();
     }
 
+    // ------------------------------------------------------- openstellen
+
+    /// <summary>
+    /// Schakelt "openstellen" (gastheer, peripheral) aan of uit. In
+    /// tegenstelling tot <see cref="ZetGastModus"/> blijft de lokale motor
+    /// hierbij gewoon doorlopen: Zuid is en blijft de mens achter dit scherm,
+    /// alleen wordt Noord vanaf nu niet door de computer maar door de
+    /// verbonden gast gespeeld (<c>KjState.NoordIsGast</c>, zie
+    /// <c>KjSpel.GastKiest</c>).
+    /// </summary>
+    private void ZetGastheerModus(bool aan)
+    {
+        if (aan == _gastheerModus) return;
+
+        if (aan)
+        {
+            // Zelfde exclusiviteit als bij samen spelen (zoeken): allebei
+            // tegelijk zou hetzelfde scherm/dezelfde klikken dubbel claimen.
+            if (_snel) { _snel = false; _miSnel.Checked = false; }
+            if (_gastModus) ZetGastModus(false);
+            if (_miDemo.Checked)
+            {
+                // Demo speelt bewust ook Zuid met de computer — dat zou de
+                // net verbonden gast (Noord) evengoed overslaan.
+                _miDemo.Checked = false;
+                if (_spel != null) _spel.E.S.Comp = false;
+            }
+
+            _gastheerModus = true;
+            if (_spel != null) _spel.E.S.NoordIsGast = true;
+            _gastheerStatusTekst = Taal.GastheerOpentZich;
+
+            _gastheerRadio = new GastheerRadio();
+            _gastheerRadio.StatusGewijzigd += OpGastheerStatus;
+            _gastheerRadio.ZetOntvangen += OpGastheerZet;
+            _gastheerRadio.Fout += OpGastheerFout;
+            _gastheerRadio.EersteStandGevraagd += OpEersteStandGevraagd;
+            _gastheerRadio.Start();
+        }
+        else
+        {
+            _gastheerRadio?.Stop();
+            _gastheerRadio = null;
+            _gastheerModus = false;
+            if (_spel != null) _spel.E.S.NoordIsGast = false;
+            _gastheerStatusTekst = "";
+        }
+
+        ZetMenuTeksten();
+        Invalidate();
+    }
+
+    /// <summary>Komt binnen op een achtergrondthread (WinRT-callback); naar de UI-thread marshalen.</summary>
+    private void OpGastheerStatus(GastheerStatus status, string naam)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!_gastheerModus) return;
+                _gastheerStatusTekst = status switch
+                {
+                    GastheerStatus.OpentZich => Taal.GastheerOpentZich,
+                    GastheerStatus.WachtOpGast => Taal.GastheerWachtOpGast,
+                    GastheerStatus.WachtOpBegroeting => Taal.GastheerWachtOpBegroeting,
+                    GastheerStatus.Verbonden => Taal.GastheerVerbonden(naam),
+                    GastheerStatus.Verbroken => Taal.GastheerVerbroken,
+                    _ => _gastheerStatusTekst,
+                };
+                Invalidate();
+            });
+        }
+        catch { /* venster is intussen weg */ }
+    }
+
+    private void OpGastheerFout(string tekst)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!_gastheerModus) return;
+                _gastheerStatusTekst = Taal.GastheerFout(tekst);
+                if (_gastheerRadio?.IsGestopt == true)
+                {
+                    // Openstellen zelf is niet gelukt (bv. GattServiceProvider
+                    // mislukt) — dan is er niets om nog open te laten staan.
+                    // Niet via ZetGastheerModus(false): die maakt
+                    // _gastheerStatusTekst weer leeg, en juist deze melding
+                    // moet zichtbaar blijven.
+                    _gastheerRadio = null;
+                    _gastheerModus = false;
+                    if (_spel != null) _spel.E.S.NoordIsGast = false;
+                    ZetMenuTeksten();
+                }
+                Invalidate();
+            });
+        }
+        catch { /* venster is intussen weg */ }
+    }
+
+    /// <summary>
+    /// Een ZET van de verbonden gast (Noord). "Verder" mag altijd, ongeacht
+    /// wiens beurt het is (zie GastZet.VoorVerder); troef/kaart alleen als de
+    /// motor daar met _modus == WachtOpGast ook echt op wacht — anders is de
+    /// gast te vroeg, te laat, of stuurt hij het verkeerde soort keuze.
+    /// </summary>
+    private void OpGastheerZet(GastZet zet)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!_gastheerModus) return;
+
+                if (zet.Verder == true && _modus == Modus.Verder) { Antwoord(); return; }
+                if (_modus != Modus.WachtOpGast) return;
+
+                if (zet.Troef.HasValue && _view.TroefVoorGast)
+                { _gekozenTroef = zet.Troef.Value; Antwoord(); return; }
+
+                if (zet.Kaart.HasValue && _view.KaartVoorGast)
+                { _gekozenKaart = (zet.Kaart.Value, zet.Kleur ?? 0); Antwoord(); }
+            });
+        }
+        catch { /* venster is intussen weg */ }
+    }
+
+    /// <summary>
+    /// De begroeting is klaar (de JA van de gast is binnen): stuur de eerste
+    /// STAND, met wat er op dit moment toevallig al op het scherm staat — zie
+    /// het lijnprotocol in BLUETOOTH-VOOR-WINDOWS2.1.0.md, stap 6.
+    /// </summary>
+    private void OpEersteStandGevraagd()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(() => StuurStandAlsGastheer(_view, wachtOpVerder: false)); }
+        catch { /* venster is intussen weg */ }
+    }
+
+    /// <summary>
+    /// Stuurt de gegeven momentopname als STAND naar de verbonden gast, als
+    /// (en alleen als) er op dit moment daadwerkelijk opengesteld is. Wordt
+    /// aangeroepen vanuit alle vier de IKjUi-methoden hieronder — "na elke
+    /// wijziging stuurt de gastheer de hele momentopname naar de gast".
+    /// </summary>
+    private void StuurStandAlsGastheer(SpelView view, bool wachtOpVerder)
+    {
+        var radio = _gastheerRadio;
+        if (!_gastheerModus || radio == null) return;
+        var stand = SpelStandGast.VanSpelView(view, wachtOpVerder);
+        _ = StuurStandVeilig(radio, stand);
+    }
+
+    private async Task StuurStandVeilig(GastheerRadio radio, SpelStandGast stand)
+    {
+        try { await radio.StuurStandAsync(stand); }
+        catch (Exception ex) { OpGastheerFout(ex.Message); }
+    }
+
     /// <summary>Komt binnen op een achtergrondthread (WinRT-callback); naar de UI-thread marshalen.</summary>
     private void OpGastStatus(GastStatus status, string naam)
     {
@@ -573,12 +772,31 @@ public sealed class SpelForm : Form, IKjUi
                     GastStatus.WachtOpBegroeting => Taal.GastWachtOpBegroeting,
                     GastStatus.Verbonden => Taal.GastVerbonden(naam),
                     GastStatus.Verbroken => Taal.GastVerbroken,
+                    GastStatus.VerbrokenOudeKoppeling => Taal.GastVerbrokenOudeKoppeling,
                     _ => _balk,
                 };
+                if (status is GastStatus.Verbroken or GastStatus.VerbrokenOudeKoppeling)
+                    VerlaatGastModusZonderHerstart();
                 Invalidate();
             });
         }
         catch { /* venster is intussen weg */ }
+    }
+
+    /// <summary>
+    /// Ed, na een eerste test met de host-kant: "als verbinding verbroken bij
+    /// spel de optie aangevinkt. Dat moet worden uitgevinkt." GastRadio heeft
+    /// zichzelf op dit moment al gestopt (IsGestopt); alleen het vinkje en
+    /// _gastModus volgen hier nog. Bewust geen StartMotor(): dat zou de net
+    /// getoonde melding (_balk) meteen weer overschrijven met een nieuw eigen
+    /// spel — de speler kiest zelf wanneer hij verder wil (Nieuw spel, of
+    /// opnieuw Samen spelen).
+    /// </summary>
+    private void VerlaatGastModusZonderHerstart()
+    {
+        _gastRadio = null;
+        _gastModus = false;
+        ZetMenuTeksten();
     }
 
     private void OpGastFout(string tekst)
@@ -590,6 +808,11 @@ public sealed class SpelForm : Form, IKjUi
             {
                 if (!_gastModus) return;
                 _balk = Taal.GastFout(tekst);
+                // Niet elke Fout is terminaal (zie GastRadio: een onleesbare
+                // STAND wordt genegeerd, de verbinding blijft dan gewoon
+                // staan) — alleen uitvinken als de radio zichzelf inmiddels
+                // ook echt gestopt heeft.
+                if (_gastRadio?.IsGestopt == true) VerlaatGastModusZonderHerstart();
                 Invalidate();
             });
         }
@@ -641,6 +864,7 @@ public sealed class SpelForm : Form, IKjUi
     public void Toon(SpelView view)
     {
         _view = view;
+        StuurStandAlsGastheer(view, wachtOpVerder: false);
         BewaarAlsHetTijdIs(view);
         if (_snel)
         {
@@ -677,8 +901,24 @@ public sealed class SpelForm : Form, IKjUi
     public (char Naam, int Kleur) KiesKaart(SpelView view)
     {
         _view = view;
+        if (view.KaartVoorGast)
+        {
+            // Noords beurt, gespeeld door de verbonden gast (zie
+            // KjState.NoordIsGast) — niet de mens achter dit scherm: niets
+            // hiervan mag klikbaar worden (Modus.WachtOpGast, geen
+            // Modus.KiesKaart), alleen tonen en op de lijn wachten.
+            _balk = Taal.GastheerWachtOpZet;
+            _modus = Modus.WachtOpGast;
+            StuurStandAlsGastheer(view, wachtOpVerder: false);
+            Hertekenen();
+            _antwoord.Wait(_stop.Token);
+            _modus = Modus.Wachten;
+            return _gekozenKaart;
+        }
+
         _balk = view.Melding;
         _modus = Modus.KiesKaart;
+        StuurStandAlsGastheer(view, wachtOpVerder: false);
         Hertekenen();
         _antwoord.Wait(_stop.Token);
         _modus = Modus.Wachten;
@@ -688,8 +928,20 @@ public sealed class SpelForm : Form, IKjUi
     public int KiesTroef(SpelView view)
     {
         _view = view;
+        if (view.TroefVoorGast)
+        {
+            _balk = Taal.GastheerWachtOpZet;
+            _modus = Modus.WachtOpGast;
+            StuurStandAlsGastheer(view, wachtOpVerder: false);
+            Hertekenen();
+            _antwoord.Wait(_stop.Token);
+            _modus = Modus.Wachten;
+            return _gekozenTroef;
+        }
+
         _balk = Taal.KiesDeTroefkleur;
         _modus = Modus.KiesTroef;
+        StuurStandAlsGastheer(view, wachtOpVerder: false);
         Hertekenen();
         _antwoord.Wait(_stop.Token);
         _modus = Modus.Wachten;
@@ -700,6 +952,7 @@ public sealed class SpelForm : Form, IKjUi
     {
         _view = view;
         _balk = tekst;
+        StuurStandAlsGastheer(view, wachtOpVerder: true);
         if (_snel) return;                    // geen adempauze tussen de slagen
         if (_miAuto?.Checked == true)
         {
@@ -1160,6 +1413,18 @@ public sealed class SpelForm : Form, IKjUi
         using var geel = new SolidBrush(Color.FromArgb(250, 208, 90));
 
         float x = r.Left + 18, y = r.Top + 16;
+
+        if (_gastheerModus && !string.IsNullOrEmpty(_gastheerStatusTekst))
+        {
+            // Apart van de rest van het paneel, en apart van _balk: zie de
+            // aantekening bij _gastheerStatusTekst hierboven.
+            var vak = new RectangleF(x, y, r.Width - 36, 46);
+            using (var groen = new SolidBrush(Color.FromArgb(150, 224, 170)))
+                g.DrawString(_gastheerStatusTekst, fKlein, groen, vak);
+            y += g.MeasureString(_gastheerStatusTekst, fKlein, (int)vak.Width).Height + 12;
+            g.DrawLine(new Pen(Color.FromArgb(60, 70, 82)), x, y, r.Right - 18, y);
+            y += 14;
+        }
 
         string troef = (v.Troef >= 0 && v.Troef < 4)
             ? $"{Taal.KleurNaam(v.Troef)} {KaartTekenaar.SuitTeken[v.Troef]}"

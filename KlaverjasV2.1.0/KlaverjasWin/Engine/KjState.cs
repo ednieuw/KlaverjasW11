@@ -128,6 +128,20 @@ public sealed class KjState
     public bool Comp;
 
     /// <summary>
+    /// true = Noord wordt niet door de computer gespeeld, maar door een gast
+    /// die via bluetooth is verbonden (Windows-als-gastheer). Staat los van
+    /// <see cref="Comp"/>: <c>Comp</c> wint als beide tegelijk aan staan (de
+    /// computer speelt dan alsnog voor Noord, precies zoals zonder gast).
+    /// Bepaalt in <c>KjEngine.Ai.cs</c> of <c>Humaan()</c> ook voor Noords
+    /// stapels (2/4) geldt, en in <c>KjSpel.SpeelEenSpel</c> of Noord zelf
+    /// troef mag kiezen in plaats van <c>TroefBepalen()</c>.
+    /// </summary>
+    public bool NoordIsGast;
+
+    /// <summary>0 = nog onbekend, 1 = Zuid, 2 = Noord — zie KjSpel.SpeelEenSpel.</summary>
+    public int Troefmaker;
+
+    /// <summary>
     /// Welke speelwijze gebruikt de computer per kant? false = de tactiek van
     /// Ed uit KJ.C, true = de zoekende speler van R. Loggen. Index 0 = Zuid,
     /// 1 = Noord.

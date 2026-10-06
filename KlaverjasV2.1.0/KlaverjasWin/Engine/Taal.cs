@@ -35,6 +35,7 @@ public static class Taal
     public static string MenuNederlands => "&Nederlands";
     public static string MenuEngels => "&English";
     public static string MenuSamenSpelen => T("&Samen spelen (zoeken)", "&Play together (search)");
+    public static string MenuOpenstellen => T("&Openstellen (host)", "&Host a game");
 
     // ------------------------------------------------------------ scherm
     public static string Titel => "Klaverjas";
@@ -168,8 +169,7 @@ public static class Taal
 
     // ---------------------------------------------------- samen spelen (BLE)
     public static string GastZoekt =>
-        T("Zoeken naar een tegenstander op Mac of iPhone...",
-          "Searching for an opponent on Mac or iPhone...");
+        T("Zoeken naar een tegenstander...", "Searching for an opponent...");
     public static string GastVerbindtMet(string naam) =>
         T($"Verbinden met {(string.IsNullOrEmpty(naam) ? "apparaat" : naam)}...",
           $"Connecting to {(string.IsNullOrEmpty(naam) ? "device" : naam)}...");
@@ -180,11 +180,31 @@ public static class Taal
     public static string GastVerbroken =>
         T("Verbinding verbroken. Kies Samen spelen opnieuw om het nogmaals te proberen.",
           "Connection lost. Choose Play together again to retry.");
+    public static string GastVerbrokenOudeKoppeling =>
+        T("Verbinding viel meteen weer weg — mogelijk een oude Bluetooth-koppeling. Verwijder het apparaat bij Bluetooth en apparaten en probeer opnieuw.",
+          "Connection dropped again straight away — possibly a stale Bluetooth pairing. Remove the device under Bluetooth & devices and try again.");
     public static string GastFout(string tekst) =>
         T($"Fout bij samen spelen: {tekst}", $"Error while playing together: {tekst}");
     public static string GastVorigePartijReageertNiet =>
         T("De lopende partij reageert niet; probeer het zo nog eens.",
           "The current game is not responding; please try again shortly.");
+
+    // ---------------------------------------------------- openstellen (BLE)
+    public static string GastheerOpentZich =>
+        T("Bezig met openstellen...", "Opening up...");
+    public static string GastheerWachtOpGast =>
+        T("Opengesteld, wachten op een tegenstander...", "Open, waiting for an opponent...");
+    public static string GastheerWachtOpBegroeting =>
+        T("Tegenstander gevonden, begroeting wisselen...", "Opponent found, exchanging greeting...");
+    public static string GastheerVerbonden(string naam) =>
+        T($"Verbonden met {naam}", $"Connected to {naam}");
+    public static string GastheerVerbroken =>
+        T("Tegenstander weggevallen. Blijft openstaan voor een nieuwe.",
+          "Opponent disconnected. Still open for a new one.");
+    public static string GastheerFout(string tekst) =>
+        T($"Fout bij openstellen: {tekst}", $"Error while hosting: {tekst}");
+    public static string GastheerWachtOpZet =>
+        T("Wachten op zet van tegenstander...", "Waiting for opponent's move...");
 
     // ------------------------------------------------------------ fouten
     public static string FoutInSpellogica => T("Fout in de speellogica:", "Error in the game logic:");

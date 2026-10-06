@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Klaverjas.Engine;
 
 namespace Klaverjas.Ble;
 
@@ -95,6 +96,76 @@ public sealed class SpelStandGast
 
     /// <summary>true zodra het spel is afgerekend: Punten/Roem hierboven zijn dan de eindstand.</summary>
     [JsonPropertyName("spelUit")] public bool SpelUit { get; set; }
+
+    /// <summary>
+    /// Bouwt de STAND die de gastheer naar de gast stuurt, uit de eigen
+    /// (Zuid-centrische) <see cref="SpelView"/> van de lokale motor. Het
+    /// spiegelbeeld van <c>GastWeergave.NaarSpelView</c>, die deze klasse de
+    /// andere kant op omzet.
+    /// </summary>
+    /// <param name="wachtOpVerder">
+    /// Alleen waar op de ene STAND die een afgelopen slag meldt — dat komt
+    /// niet uit <c>SpelView</c> zelf (dat is puur een UI-moment, zie
+    /// <c>SpelForm.Verder</c>), dus expliciet meegegeven door de aanroeper.
+    /// </param>
+    public static SpelStandGast VanSpelView(Engine.SpelView v, bool wachtOpVerder)
+    {
+        static KaartViewGast Kaart(Engine.KaartView k) => new()
+        {
+            Index = k.Index,
+            Naam = k.Naam,
+            Kleur = k.Kleur,
+            Open = k.Open,
+            Klikbaar = false,
+            Plek = k.Plek,
+        };
+
+        static SlagViewGast Slag(Engine.SlagView s) => new()
+        {
+            Kleur = s.Kleur,
+            Naam = s.Naam,
+            Speler = s.Speler,
+            Tactiek = s.Tactiek,
+        };
+
+        return new SpelStandGast
+        {
+            HandZuid = v.HandZuid.ConvertAll(Kaart),
+            HandNoord = v.HandNoord.ConvertAll(Kaart),
+            TafelZuid = v.TafelZuid.ConvertAll(Kaart),
+            TafelNoord = v.TafelNoord.ConvertAll(Kaart),
+            DichtZuid = v.DichtZuid.ConvertAll(Kaart),
+            DichtNoord = v.DichtNoord.ConvertAll(Kaart),
+            OnderZuid = (bool[])v.OnderZuid.Clone(),
+            OnderNoord = (bool[])v.OnderNoord.Clone(),
+            Slag = v.Slag.ConvertAll(Slag),
+            VorigeSlag = v.VorigeSlag.ConvertAll(Slag),
+            Troef = v.Troef,
+            Troefmaker = v.Troefmaker,
+            SlagNr = v.SlagNr,
+            AanZet = v.AanZet,
+            // KaartVoorGast/TroefVoorGast: Noords beurt, niet in WachtOpSpeler/
+            // TroefVraag zelf te zien (zie de aantekening bij SpelView) — hier,
+            // voor de lijn, tellen ze wel mee: de gast moet weten dat hij zelf
+            // aan zet is.
+            WachtOpSpeler = v.WachtOpSpeler || v.KaartVoorGast,
+            TroefVraag = v.TroefVraag || v.TroefVoorGast,
+            WachtOpVerder = wachtOpVerder,
+            PuntenZuid = v.PuntenZuid,
+            PuntenNoord = v.PuntenNoord,
+            RoemZuid = v.RoemZuid,
+            RoemNoord = v.RoemNoord,
+            TotaalZuid = v.TotaalZuid,
+            TotaalNoord = v.TotaalNoord,
+            PartijenZuid = v.PartijenZuid,
+            PartijenNoord = v.PartijenNoord,
+            // De gastheer wijst de verbonden gast altijd de Noord-kant toe.
+            MijnKant = 2,
+            Status = v.Status,
+            Melding = v.Melding,
+            SpelUit = v.SpelUit,
+        };
+    }
 }
 
 /// <summary>

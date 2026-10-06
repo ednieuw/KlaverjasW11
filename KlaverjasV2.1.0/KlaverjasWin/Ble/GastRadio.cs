@@ -15,6 +15,16 @@ public enum GastStatus
     WachtOpBegroeting,
     Verbonden,
     Verbroken,
+
+    /// <summary>
+    /// Zoals <see cref="Verbroken"/>, maar dan voor het specifieke patroon dat
+    /// op hardware bleek te wijzen op een verouderde Bluetooth-koppeling in
+    /// Windows voor dit apparaat (zie <see cref="GastRadio"/>,
+    /// <c>_meteenAlVerbondenGezien</c>): het apparaat meldt zich al meteen als
+    /// Connected, nog vóór er iets is opgezet, en laat de verbinding daarna
+    /// alsnog vallen vóór de begroeting.
+    /// </summary>
+    VerbrokenOudeKoppeling,
 }
 
 /// <summary>
@@ -35,30 +45,8 @@ public enum GastStatus
 /// </summary>
 public sealed class GastRadio : IDisposable
 {
-    /// <summary>
-    /// Moet gelijk zijn aan <c>DuoOpzet.protocolVersie</c> op de Mac. Van 2
-    /// naar 3 ging hij toen <c>STAT</c> (score per partner) aan de begroeting
-    /// werd toegevoegd.
-    /// </summary>
-    public const int ProtocolVersie = 3;
-
-    /// <summary>
-    /// Kant-en-klare, gecomprimeerde vorm van een lege <c>Statistiek</c>
-    /// (<c>{}</c>) — geverifieerd tegen de echte Mac-code, zie
-    /// BLUETOOTH-VOOR-WINDOWS2.1.0.md, "STAT: score per partner". Dit is de
-    /// "minimale, correcte deelname": Windows houdt zelf nog geen score per
-    /// partner bij, dus deze vaste lege waarde volstaat om de begroeting niet
-    /// te laten hangen. De inhoud van de STAT die terugkomt van de gastheer
-    /// wordt genegeerd — alleen dat er één terugkomt is nodig.
-    /// </summary>
-    private const string LegeStatistiek =
-        "q1YqLi1ILSrKT81Vsoo20DGI1VEqyS9JTMyBc0FyBaV5Jal5cKGCzBI4Oy8RwS5JTC7JTM2G8AczBLo1OzGxqATNXyVAv6ahiRUXpObkIKtJTU/NQw6AAqA5mVnopoCNhwvWAgA=";
-
-    /// <summary>
-    /// Conservatieve pakketgrootte tot de werkelijke MTU bekend is — dit is
-    /// exact wat de Mac-kant ook als startpunt gebruikt.
-    /// </summary>
-    public const int PakketGrootte = 20;
+    /// <summary>Zie <see cref="DuoProtocol"/> — gedeeld met <see cref="GastheerRadio"/>.</summary>
+    public const int ProtocolVersie = DuoProtocol.Versie;
 
     public event Action<GastStatus, string> StatusGewijzigd;
     public event Action<SpelStandGast> NieuweStand;
@@ -89,6 +77,27 @@ public sealed class GastRadio : IDisposable
     private volatile bool _begroet;
     private string _gastheerNaam = "";
 
+    /// <summary>
+    /// Waar geweest op echte hardware (een iPhone met een verouderde
+    /// Bluetooth-koppeling in Windows, zie klaverjas-ble-log.txt): het
+    /// apparaat meldt zich al als <c>Connected</c> op het moment dat we het
+    /// net gevonden hebben, nog vóór we zelf iets hebben opgezet — terwijl een
+    /// eerlijke, verse verbinding hier altijd met <c>Disconnected</c> begint
+    /// en pas ná onze eigen stappen via <see cref="OpVerbindingGewijzigd"/>
+    /// naar <c>Connected</c> gaat. Valt de verbinding daarna, nog vóór de
+    /// begroeting, alsnog weg, dan is dat een sterke aanwijzing voor precies
+    /// dat probleem in plaats van een gewoon wegvallen.
+    /// </summary>
+    private volatile bool _meteenAlVerbondenGezien;
+
+    /// <summary>
+    /// true zodra deze radio definitief is opgehouden (mislukt of expliciet
+    /// gestopt) — voor de UI, die het "Samen spelen (zoeken)"-vinkje dan zelf
+    /// moet uitzetten in plaats van aangevinkt te laten staan terwijl er niets
+    /// meer verbonden is.
+    /// </summary>
+    public bool IsGestopt => _gestopt;
+
     public GastRadio(string eigenNaam = null)
     {
         _eigenNaam = string.IsNullOrWhiteSpace(eigenNaam) ? Environment.MachineName : eigenNaam;
@@ -99,6 +108,7 @@ public sealed class GastRadio : IDisposable
     {
         BleLog.Zeg("Start() - scannen begint");
         _gestopt = false;
+        _meteenAlVerbondenGezien = false;
         StatusGewijzigd?.Invoke(GastStatus.ZoektNaarApparaat, "");
 
         _watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
@@ -200,6 +210,7 @@ public sealed class GastRadio : IDisposable
             _apparaat = await BluetoothLEDevice.FromBluetoothAddressAsync(advertentie.BluetoothAddress);
             if (_apparaat == null) { MeldFout("Kon geen verbinding maken met het apparaat."); return; }
             BleLog.Zeg($"apparaat gevonden: \"{_apparaat.Name}\", status={_apparaat.ConnectionStatus}");
+            _meteenAlVerbondenGezien = _apparaat.ConnectionStatus == BluetoothConnectionStatus.Connected;
 
             _apparaat.ConnectionStatusChanged += OpVerbindingGewijzigd;
 
@@ -252,6 +263,19 @@ public sealed class GastRadio : IDisposable
         catch (Exception ex)
         {
             BleLog.Zeg($"UITZONDERING bij verbinden: {ex}");
+            if (_gestopt)
+            {
+                // De verbinding viel al weg vlak vóórdat deze aanroep kon
+                // voltooien: OpVerbindingGewijzigd (hieronder) zag Disconnected,
+                // meldde dat al zelf als Verbroken en riep zelf al Stop() aan —
+                // dat maakt _apparaat/_dienst halverwege ongeldig, wat hier
+                // altijd als een kale TaskCanceledException ("a task was
+                // canceled") naar boven komt. Geen aparte fout: de gebruiker
+                // heeft de echte reden (Verbroken) al gezien, dus die niet
+                // overschrijven met deze onduidelijke Engelse tekst.
+                BleLog.Zeg("  -> genegeerd: de verbinding was net al verbroken");
+                return;
+            }
             MeldFout($"Verbinden mislukt: {ex.Message}");
         }
     }
@@ -259,11 +283,16 @@ public sealed class GastRadio : IDisposable
     private void OpVerbindingGewijzigd(BluetoothLEDevice apparaat, object _)
     {
         BleLog.Zeg($"verbindingsstatus gewijzigd: {apparaat.ConnectionStatus}");
-        if (apparaat.ConnectionStatus == BluetoothConnectionStatus.Disconnected && !_gestopt)
-        {
-            StatusGewijzigd?.Invoke(GastStatus.Verbroken, "");
-            Stop();
-        }
+        if (apparaat.ConnectionStatus != BluetoothConnectionStatus.Disconnected || _gestopt) return;
+
+        // Zie _meteenAlVerbondenGezien: dit precieze patroon (meteen al
+        // Connected, dan toch weg vóór de begroeting) bleek op hardware een
+        // verouderde Bluetooth-koppeling in Windows voor dit apparaat, niet
+        // een gewoon wegvallen — dus een aparte, bruikbare melding in plaats
+        // van de generieke "Verbinding verbroken".
+        bool oudeKoppeling = _meteenAlVerbondenGezien && !_begroet;
+        StatusGewijzigd?.Invoke(oudeKoppeling ? GastStatus.VerbrokenOudeKoppeling : GastStatus.Verbroken, "");
+        Stop();
     }
 
     private void MeldFout(string tekst)
@@ -328,13 +357,13 @@ public sealed class GastRadio : IDisposable
                     return;
                 }
                 _gastheerNaam = bericht.Naam;
-                try { await StuurRegelAsync(DuoBericht.Stat(LegeStatistiek).NaarRegel()); }
+                try { await StuurRegelAsync(DuoBericht.Stat(DuoProtocol.LegeStatistiek).NaarRegel()); }
                 catch (Exception ex) { MeldFout($"Kon STAT niet versturen: {ex.Message}"); }
                 break;
 
             case DuoBerichtType.Stat:
                 // Inhoud wordt genegeerd (minimale, correcte deelname — zie
-                // LegeStatistiek hierboven); alleen dat hij binnenkomt telt,
+                // DuoProtocol.LegeStatistiek); alleen dat hij binnenkomt telt,
                 // anders blijft de begroeting hangen vóór de JA.
                 if (_begroet) return;
                 try
@@ -386,7 +415,7 @@ public sealed class GastRadio : IDisposable
         await _zendSlot.WaitAsync();
         try
         {
-            var pakketten = RegelSplitser.SplitsVoorVerzending(regel, PakketGrootte);
+            var pakketten = RegelSplitser.SplitsVoorVerzending(regel, DuoProtocol.PakketGrootte);
             for (int i = 0; i < pakketten.Count; i++)
             {
                 var schrijver = new DataWriter();

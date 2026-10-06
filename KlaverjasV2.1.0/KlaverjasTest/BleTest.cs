@@ -38,6 +38,8 @@ internal static class BleTest
         ToetsRegelBuffer();
         ToetsDuoBericht();
         ToetsGastWeergave();
+        ToetsGastheerStand();
+        ToetsDecodeerZet();
 
         Console.WriteLine();
         Console.WriteLine(_fouten == 0
@@ -237,6 +239,79 @@ internal static class BleTest
             $"punten draaien mee om (PuntenZuid={v.PuntenZuid}, PuntenNoord={v.PuntenNoord})");
         Controleer(v.Slag.Count == 1 && v.Slag[0].Speler == Pos.TafelNoord,
             $"een slagkaart van tafelZuid komt na omdraaien op TafelNoord terecht (was: {(v.Slag.Count == 1 ? v.Slag[0].Speler : -1)})");
+    }
+
+    // ------------------------------------------------- gastheer (openstellen)
+
+    /// <summary>
+    /// Het spiegelbeeld van <see cref="ToetsGastWeergave"/>: dit toetst
+    /// <c>SpelStandGast.VanSpelView</c> (de kant die <c>GastheerRadio</c>
+    /// gebruikt om een STAND te bouwen), zonder radio of Windows-specifieke
+    /// bluetooth-code nodig te hebben — precies zoals de gast-kant destijds
+    /// eerst zonder radio bewezen is. Rondje: eigen SpelView -> SpelStandGast
+    /// -> CodeerStand -> DecodeerStand (dezelfde functie die al tegen echte
+    /// Mac-data getoetst is in Voorbeeld 3) -> terug.
+    /// </summary>
+    private static void ToetsGastheerStand()
+    {
+        Console.WriteLine("SpelStandGast.VanSpelView + CodeerStand: gastheer bouwt een STAND");
+
+        var v = new SpelView
+        {
+            Troef = 2,
+            Troefmaker = 1,
+            SlagNr = 3,
+            AanZet = Pos.HandNoord,
+            KaartVoorGast = true, // Noord (de gast) is aan zet om een kaart te kiezen
+            PuntenZuid = 12,
+            PuntenNoord = 8,
+            Status = "Status-tekst",
+            Melding = "Melding-tekst",
+        };
+        v.HandZuid.Add(new KaartView { Index = 0, Naam = 'A', Kleur = 3, Open = true, Plek = 0 });
+        v.HandNoord.Add(new KaartView { Index = 1, Naam = 'T', Kleur = 1, Open = false, Plek = 0 });
+
+        var wire = SpelStandGast.VanSpelView(v, wachtOpVerder: false);
+
+        Controleer(wire.MijnKant == 2, $"de gastheer wijst de gast altijd Noord toe, mijnKant == 2 (was: {wire.MijnKant})");
+        Controleer(wire.WachtOpSpeler, "KaartVoorGast op de lokale SpelView komt als wachtOpSpeler == true op de lijn");
+        Controleer(wire.AanZet == Pos.HandNoord, $"aanZet blijft HandNoord (was: {wire.AanZet})");
+        Controleer(wire.HandNoord.Count == 1 && wire.HandNoord[0].Naam == 'T' && !wire.HandNoord[0].Open,
+            "handNoord (de gast zelf) staat gewoon op zijn eigen plek, niet omgewisseld — dat doet de gast zelf al met GastWeergave");
+        Controleer(wire.Troefmaker == 1, $"troefmaker komt mee (was: {wire.Troefmaker})");
+
+        string base64 = DuoStand.CodeerStand(wire);
+        SpelStandGast terug = DuoStand.DecodeerStand(base64);
+        Controleer(terug.MijnKant == 2 && terug.PuntenZuid == 12 && terug.PuntenNoord == 8
+                   && terug.HandZuid.Count == 1 && terug.HandZuid[0].Naam == 'A' && terug.HandZuid[0].Kleur == 3,
+            "een zelfgecodeerde STAND komt met dezelfde DecodeerStand() weer heel terug (dezelfde functie als Voorbeeld 3)");
+
+        // wachtOpVerder: alleen waar als de aanroeper dat expliciet meegeeft
+        // (dat moment komt niet uit SpelView zelf, zie SpelForm.Verder).
+        var verderWire = SpelStandGast.VanSpelView(new SpelView(), wachtOpVerder: true);
+        Controleer(verderWire.WachtOpVerder, "wachtOpVerder: true wordt doorgegeven op de lijn");
+    }
+
+    /// <summary>
+    /// De gastheer moet, in tegenstelling tot de gast, een ZET ook kunnen
+    /// lézen (DuoStand.DecodeerZet bestond nog niet toen alleen de gast-rol
+    /// er was). Rondje met dezelfde drie GastZet-vormen als ToetsEigenZetRondje.
+    /// </summary>
+    private static void ToetsDecodeerZet()
+    {
+        Console.WriteLine("DuoStand.DecodeerZet: de gastheer leest een ZET van de gast");
+
+        GastZet troef = DuoStand.DecodeerZet(DuoStand.CodeerZet(GastZet.VoorTroef(1)));
+        Controleer(troef.Troef == 1 && troef.Kaart == null && troef.Verder == null,
+            $"troefkeuze komt terug als Troef=1 (was: Troef={troef.Troef}, Kaart={troef.Kaart}, Verder={troef.Verder})");
+
+        GastZet kaart = DuoStand.DecodeerZet(DuoStand.CodeerZet(GastZet.VoorKaart('H', 2)));
+        Controleer(kaart.Kaart == 'H' && kaart.Kleur == 2 && kaart.Troef == null,
+            $"kaartkeuze komt terug als Kaart='H', Kleur=2 (was: Kaart={kaart.Kaart}, Kleur={kaart.Kleur})");
+
+        GastZet verder = DuoStand.DecodeerZet(DuoStand.CodeerZet(GastZet.VoorVerder()));
+        Controleer(verder.Verder == true && verder.Troef == null && verder.Kaart == null,
+            $"\"verder\"-tik komt terug als Verder=true (was: Verder={verder.Verder})");
     }
 
     private static void RondjeBericht(DuoBericht bericht, string verwachteRegel)

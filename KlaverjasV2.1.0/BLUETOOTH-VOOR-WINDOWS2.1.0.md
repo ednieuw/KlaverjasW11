@@ -670,13 +670,37 @@ bewijzen zonder radio, dan pas er één bij pakken.
 
 ---
 
+## Windows-als-gastheer (openstellen)
+
+Inmiddels gebouwd, bovenop de bewezen gast-kant: `Ble/GastheerRadio.cs`
+(peripheral, `GattServiceProvider`) en het menu-item "Openstellen (host)" in
+`SpelForm.cs`. Zo kunnen ook twee Windows-laptops samen spelen, zonder Mac of
+iPhone: de een opent zich, de ander zoekt.
+
+De lokale motor (`KjSpel`/`KjEngine`) blijft bij het openstellen gewoon
+doorlopen — Zuid is en blijft de mens achter dat scherm — maar Noord wordt
+niet meer door de computer gespeeld: `KjState.NoordIsGast` laat de motor ook
+voor Noord op `_ui.KiesKaart`/`KiesTroef` wachten (`KjEngine.Ai.cs`:
+`WachtOpGast`/`HumaanGast`, los gehouden van `WachtOpMens`/`WachtOpSpeler` zodat
+het bestaande "is dit Zuids beurt"-scherm niets van deze nieuwe kant hoeft te
+weten). Elke momentopname gaat als STAND naar de gast
+(`SpelStandGast.VanSpelView`, het spiegelbeeld van `GastWeergave.NaarSpelView`).
+
+**Onbewezen zonder hardware, net als de gast-kant dat aanvankelijk was.** De
+begroeting/serialisatie/engine-kant is getoetst zonder radio (zie
+`BleTest.ToetsGastheerStand`/`ToetsDecodeerZet`, en de 200-partijen-proef
+blijft byte-voor-byte gelijk met `NoordIsGast` uit) en met de app zelf tegen
+zichzelf (openstellen aanzetten, Zuid speelt, Noord wacht netjes op "een zet
+van de tegenstander" in plaats van door de computer gespeeld te worden). De
+`GattServiceProvider`-kant zelf — echt adverteren en een echte tweede laptop
+laten verbinden — is nog niet met twee toestellen getoetst; zie de aantekening
+"Welke kant bouwt Windows eerst" hierboven over waarom deze rol minder
+betrouwbaar kan zijn dan de central-rol, afhankelijk van de adapter/driver.
+
 ## Buiten scope (voorlopig)
 
 Net als bij het oorspronkelijke bluetooth-ontwerp op de Mac
 (`WIJZIGINGEN-Swift.md`/het bluetooth-plan): geen hervatten van een
 onderbroken partij na een weggevallen verbinding (gewoon opnieuw beginnen is
 het gekozen gedrag, ook op de Mac), geen spelen over internet, geen
-achtergrondspel, en — voor nu — **geen Windows-als-gastheer**
-(`GattServiceProvider`/zelf adverteren). Dat laatste is een goede
-vervolgstap zodra Windows-als-gast bewezen werkt, niet een blokkade
-daarvoor.
+achtergrondspel.

@@ -56,4 +56,19 @@ public static class DuoStand
         string json = JsonSerializer.Serialize(zet, SchrijfOpties);
         return Comprimeer(json);
     }
+
+    /// <summary>Codeert een <see cref="SpelStandGast"/> tot de base64-inhoud van een STAND-regel.</summary>
+    public static string CodeerStand(SpelStandGast stand)
+    {
+        string json = JsonSerializer.Serialize(stand, SchrijfOpties);
+        return Comprimeer(json);
+    }
+
+    /// <summary>Leest de base64-inhoud van een ZET-regel als <see cref="GastZet"/>.</summary>
+    public static GastZet DecodeerZet(string base64)
+    {
+        string json = Decomprimeer(base64);
+        return JsonSerializer.Deserialize<GastZet>(json)
+               ?? throw new InvalidDataException("Lege of onleesbare ZET.");
+    }
 }
