@@ -1,6 +1,6 @@
 # Klaverjas
 
-## [retired -> go here:](https://github.com/ednieuw/Klaverjas)
+## [retired -> go here:](https://github.com/ednieuw/Klaverjas-42)
 
 Klaverjas for two players, against the computer. Originally written in Turbo C for DOS,
 now rebuilt as a Windows 11 desktop program in C# and as a Swift app for iPad, iPhone
